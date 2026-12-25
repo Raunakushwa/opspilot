@@ -159,3 +159,28 @@ describe('demo accounts', () => {
     await expect(verify(digest, DEMO_PASSWORD)).resolves.toBe(true);
   });
 });
+
+// Last, because it moves the demo incident.
+describe('re-seeding an older demo', () => {
+  it('keeps logs and metrics beside the incident when re-seeded later', async () => {
+    // As if the demo had been created two days ago and started again today.
+    await withTenant(db, organizationId, (tx) =>
+      tx.execute(
+        sql`UPDATE incidents SET created_at = created_at - interval '2 days' WHERE status = 'INVESTIGATING'`,
+      ),
+    );
+
+    const { logs } = await seed(db);
+
+    const result = await withTenant(db, organizationId, (tx) =>
+      tx.execute<{ gap_minutes: number }>(sql`
+        SELECT EXTRACT(EPOCH FROM (
+          (SELECT max(ts) FROM log_entries)
+          - (SELECT created_at FROM incidents WHERE status = 'INVESTIGATING')
+        )) / 60 AS gap_minutes
+      `),
+    );
+    expect(Number(result.rows[0]?.gap_minutes)).toBe(20);
+    expect(logs.length).toBeGreaterThan(0);
+  });
+});

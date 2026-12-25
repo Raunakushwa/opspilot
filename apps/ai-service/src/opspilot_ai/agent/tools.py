@@ -24,6 +24,7 @@ PROGRESS_LABELS = {
     "get_incident": "Reading the incident",
     "get_service": "Looking up the service",
     "get_deployments": "Checking deployment history",
+    "get_code_changes": "Reading the code that changed",
     "get_logs": "Reading logs",
     "get_log_patterns": "Grouping error patterns",
     "get_metrics": "Inspecting metrics",
@@ -45,6 +46,10 @@ TOOL_DESCRIPTIONS = {
     "get_service": "Fetch a service by slug. Arguments: service (slug).",
     "get_deployments": (
         "Recent deployments for a service, newest first. "
+        "Arguments: service (slug), window_minutes (int)."
+    ),
+    "get_code_changes": (
+        "The commits and changed lines each recent deployment shipped, from GitHub. "
         "Arguments: service (slug), window_minutes (int)."
     ),
     "get_logs": (

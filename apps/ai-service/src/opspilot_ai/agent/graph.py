@@ -307,6 +307,9 @@ def _fallback_plan(context: InvestigationContext) -> InvestigationPlan:
                 tool="get_deployments", arguments={"service": slug, "window_minutes": age + 120}
             ),
             PlanStep(
+                tool="get_code_changes", arguments={"service": slug, "window_minutes": age + 120}
+            ),
+            PlanStep(
                 tool="get_log_patterns", arguments={"service": slug, "window_minutes": age + 60}
             ),
             PlanStep(

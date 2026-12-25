@@ -7,6 +7,8 @@ import { v7 as uuidv7 } from 'uuid';
 import { can } from '../platform/authorization.js';
 import { registerErrorHandlers } from '../platform/errors.js';
 import { AppError } from '../platform/errors.js';
+import { type CodeSource, createGitHubCodeSource } from '../sources/github.js';
+import { createDatabaseLogSource, type LogSource } from '../sources/log-source.js';
 import { DelegationError, verifyDelegationToken } from './delegation.js';
 import { createToolRepository } from './repository.js';
 import { toolCatalogue, TOOLS_BY_NAME } from './tools.js';
@@ -14,6 +16,10 @@ import { toolCatalogue, TOOLS_BY_NAME } from './tools.js';
 export interface ToolGatewayOptions {
   db: Database;
   secret: string;
+  /** Defaults to the sample logs in the database. */
+  logs?: LogSource;
+  /** Defaults to no connected repositories. */
+  code?: CodeSource;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -33,8 +39,11 @@ export interface ToolCallResult {
  * re-derives authorization on every call rather than trusting the token: the
  * token proves *which* run and user, the database decides what they may read.
  */
-export function buildToolGateway({ db, secret, logger }: ToolGatewayOptions) {
+export function buildToolGateway({ db, secret, logger, ...sources }: ToolGatewayOptions) {
   const repository = createToolRepository(db);
+  const logs = sources.logs ?? createDatabaseLogSource(repository);
+  const code =
+    sources.code ?? createGitHubCodeSource({ repositories: new Map<string, string>(), repository });
   const app = Fastify({ logger: logger ?? false, genReqId: () => uuidv7() });
 
   registerErrorHandlers(app);
@@ -103,6 +112,8 @@ export function buildToolGateway({ db, secret, logger }: ToolGatewayOptions) {
       const result = await tool.execute(parsed.data, {
         organizationId: claims.organizationId,
         repository,
+        logs,
+        code,
       });
       const payload: ToolCallResult = {
         toolCallId,

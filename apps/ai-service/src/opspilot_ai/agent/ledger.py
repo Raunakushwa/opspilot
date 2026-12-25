@@ -41,6 +41,7 @@ TOOL_SOURCE_TYPES: dict[str, SourceType] = {
     "get_incident": SourceType.INCIDENT,
     "get_service": SourceType.SERVICE,
     "get_deployments": SourceType.DEPLOYMENT,
+    "get_code_changes": SourceType.CODE,
     "get_logs": SourceType.LOG,
     "get_log_patterns": SourceType.LOG,
     "get_metrics": SourceType.METRIC,
@@ -85,6 +86,17 @@ class Ledger:
                 return TOOL_SOURCE_TYPES.get(record.tool, SourceType.DOCUMENT)
         return SourceType.DOCUMENT
 
+    def url_for(self, source_id: str) -> str | None:
+        """The newest item's address, for tools whose results carry one."""
+        for record in self.tool_calls:
+            if record.tool_call_id == source_id and isinstance(record.result, list):
+                first = record.result[0] if record.result else None
+                url = first.get("url") if isinstance(first, dict) else None
+                # Rendered as a link, so nothing but https gets through.
+                if isinstance(url, str) and url.startswith("https://"):
+                    return url
+        return None
+
     def citations(self, source_ids: list[str]) -> list[Citation]:
         citations: list[Citation] = []
         for source_id in dict.fromkeys(source_ids):
@@ -93,7 +105,10 @@ class Ledger:
                 continue
             citations.append(
                 Citation(
-                    source_id=source_id, label=label, source_type=self.source_type_for(source_id)
+                    source_id=source_id,
+                    label=label,
+                    source_type=self.source_type_for(source_id),
+                    url=self.url_for(source_id),
                 )
             )
         return citations

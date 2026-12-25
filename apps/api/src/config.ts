@@ -13,6 +13,20 @@ const commaSeparatedList = z.string().transform((value) =>
     .filter((item) => item.length > 0),
 );
 
+/** `organization/service=owner/repository`, comma separated. */
+const repositoryMap = commaSeparatedList
+  .pipe(z.array(z.string().regex(/^[a-z0-9-]+\/[a-z0-9-]+=[\w-]+\/(?!\.\.?$)[\w.-]+$/)))
+  .transform(
+    (entries) =>
+      new Map(entries.map((entry): [string, string] => entry.split('=') as [string, string])),
+  );
+
+// Compose passes unset variables through as empty strings.
+const optionalSecret = z
+  .string()
+  .optional()
+  .transform((value) => (value === '' ? undefined : value));
+
 const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -43,6 +57,13 @@ const configSchema = z.object({
   INTERNAL_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   /** Delegation tokens outlive a single tool call but not an investigation. */
   DELEGATION_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(900),
+  /** Where the agent reads logs: the seeded sample rows, or Grafana Loki. */
+  LOG_SOURCE: z.enum(['database', 'loki']).default('database'),
+  LOKI_URL: z.url({ protocol: /^https?$/ }).default('http://loki:3100'),
+  /** Which repository each service is built from. */
+  GITHUB_REPOS: repositoryMap.default(new Map<string, string>()),
+  /** Read-only token; only needed for private repositories or a higher quota. */
+  GITHUB_TOKEN: optionalSecret,
 });
 
 export type Config = z.infer<typeof configSchema>;

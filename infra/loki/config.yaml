@@ -1,0 +1,40 @@
+# Loki for the local stack: one process, files on a volume.
+
+# On, so X-Scope-OrgID is required and separates organizations. It identifies a
+# tenant but does not prove who is asking, so Loki's port is never published.
+auth_enabled: true
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # The demo incident keeps its original time, which may be weeks ago.
+  reject_old_samples: false
+  allow_structured_metadata: true
+  # The agent's tools allow a window of up to 30 days.
+  max_query_length: 31d
+
+analytics:
+  reporting_enabled: false

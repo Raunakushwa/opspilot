@@ -68,4 +68,19 @@ describe('loadConfig', () => {
       loadConfig({ ...validEnv, DATABASE_URL: `not a url ${secret}`, REDIS_URL: secret }),
     ).toThrow(expect.objectContaining({ message: expect.not.stringContaining(secret) as string }));
   });
+
+  it('reads which repository each service is built from', () => {
+    const { GITHUB_REPOS } = loadConfig({
+      ...validEnv,
+      GITHUB_REPOS: 'acme/payment-service=someone/payments, acme/order-service=someone/orders',
+    });
+
+    expect(GITHUB_REPOS.get('acme/payment-service')).toBe('someone/payments');
+    expect(GITHUB_REPOS.size).toBe(2);
+    expect(loadConfig({ ...validEnv, GITHUB_REPOS: '' }).GITHUB_REPOS.size).toBe(0);
+    // It becomes part of a URL, so it must be a repository name and only that.
+    expect(() =>
+      loadConfig({ ...validEnv, GITHUB_REPOS: 'acme/payment-service=someone/..' }),
+    ).toThrow(ConfigError);
+  });
 });

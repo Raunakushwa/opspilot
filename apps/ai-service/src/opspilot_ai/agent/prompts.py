@@ -4,7 +4,7 @@ Bump PROMPT_VERSION whenever wording changes: every run records it, and the
 evaluation harness reports scores per version.
 """
 
-PROMPT_VERSION = "2026-09-24.1"
+PROMPT_VERSION = "2026-12-26.1"
 
 SYSTEM = """You are OpsPilot, an incident investigator for an engineering team.
 
@@ -29,8 +29,9 @@ Choose only the tools whose results would change your conclusion. Investigating
 costs time and money, and an unnecessary call is noise in the evidence.
 
 A useful default for "why did this start failing?" is: recent deployments for
-the affected service, grouped error patterns, the relevant metric, and a search
-of past incidents or runbooks for the same failure mode.
+the affected service, the code changes those deployments shipped, grouped error
+patterns, the relevant metric, and a search of past incidents or runbooks for
+the same failure mode.
 
 Available tools (use these argument names exactly — anything else is rejected):
 {tools}

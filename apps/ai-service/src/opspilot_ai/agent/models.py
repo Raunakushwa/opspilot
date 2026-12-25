@@ -15,6 +15,7 @@ class SourceType(StrEnum):
     DOCUMENT = "document"
     INCIDENT = "incident"
     DEPLOYMENT = "deployment"
+    CODE = "code"
     LOG = "log"
     METRIC = "metric"
     SERVICE = "service"
@@ -60,6 +61,8 @@ class Citation(BaseModel):
     source_id: str
     label: str
     source_type: SourceType
+    #: Where a person can check the source, when it has a public address.
+    url: str | None = None
 
 
 class InvestigationResult(BaseModel):
