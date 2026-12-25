@@ -11,6 +11,7 @@ import { useSessionStore } from '@/stores/session';
 const NAV = [
   { href: '/incidents', label: 'Incidents' },
   { href: '/audit', label: 'Audit log' },
+  { href: '/sources', label: 'Data sources' },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -38,25 +39,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [memberships, resolve]);
 
   if (me.isPending) {
-    return <p className="label-mono p-6 text-ink-muted">Loading…</p>;
+    return <p className="p-6 text-ink-muted">Loading…</p>;
   }
 
   const active = memberships.find((membership) => membership.organizationId === organizationId);
 
   return (
     <div className="min-h-screen">
-      <header className="flex flex-wrap items-center gap-3 border-b border-ink px-4 py-2">
-        <span className="label-mono border border-ink px-1.5 py-0.5">OpsPilot</span>
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-ink px-4 py-3">
+        <Link href="/incidents" className="font-display text-lg">
+          OpsPilot
+        </Link>
 
         <nav className="flex items-center gap-1">
           {NAV.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className={`label-mono border px-2 py-1 ${
-                pathname.startsWith(item.href)
-                  ? 'border-ink bg-ink text-paper'
-                  : 'border-transparent hover:border-ink'
+              className={`px-3 py-1 text-sm transition-colors ${
+                pathname.startsWith(item.href) ? 'bg-ink text-paper' : 'hover:bg-panel'
               }`}
             >
               {item.label}
@@ -64,14 +65,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-4 text-sm">
           {memberships.length > 1 ? (
             <select
               value={organizationId ?? ''}
               onChange={(event) => {
                 setOrganization(event.target.value);
               }}
-              className="label-mono border border-ink bg-paper px-2 py-1"
+              aria-label="Organization"
+              className="border border-ink bg-paper px-2 py-1"
             >
               {memberships.map((membership) => (
                 <option key={membership.organizationId} value={membership.organizationId}>
@@ -80,10 +82,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               ))}
             </select>
           ) : (
-            <span className="label-mono text-ink-muted">{active?.organizationName ?? ''}</span>
+            <span className="hidden text-ink-muted sm:inline">
+              {active?.organizationName ?? ''}
+            </span>
           )}
-          <span className="label-mono text-accent-strong">{active?.role ?? ''}</span>
-          <span className="label-mono text-ink-muted">{me.data?.user.displayName}</span>
+          <span>
+            {me.data?.user.displayName}
+            {active ? <span className="text-ink-muted"> ({active.role.toLowerCase()})</span> : null}
+          </span>
           <button
             type="button"
             onClick={() => {
@@ -93,14 +99,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 },
               });
             }}
-            className="label-mono border border-ink px-2 py-1"
+            className="underline underline-offset-4 hover:no-underline"
           >
             Sign out
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-10">{children}</main>
     </div>
   );
 }

@@ -43,6 +43,8 @@ export interface Citation {
   source_id: string;
   label: string;
   source_type: string;
+  /** Where a person can check it, when the source is public. */
+  url?: string | null;
 }
 
 export interface Evidence {
@@ -99,4 +101,11 @@ export interface AuditEntry {
   resourceId: string | null;
   metadata: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface DataSource {
+  kind: 'logs' | 'code' | 'deployments' | 'metrics';
+  provider: 'loki' | 'github' | 'sample';
+  status: 'connected' | 'unreachable' | 'not_connected' | 'sample';
+  detail: string | null;
 }
