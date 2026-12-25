@@ -33,3 +33,10 @@ sources are recorded in state as _not inspected_ and reported as such.
   the product requires.
 - A reflection edge back to planning is bounded (max one extra iteration) to cap
   latency and cost.
+
+## As built (2026-12-26)
+
+The graph is linear: understand, plan, gather, synthesize, review. Routing
+happens inside `gather`, which runs only the planned tools, concurrently. There
+are no conditional edges and no edge back to planning. The review step can lower
+the confidence and remove unsupported claims, but it cannot ask for more evidence.

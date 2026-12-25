@@ -36,3 +36,11 @@ change; a relay in the worker publishes them to Redis and enqueues jobs.
 - Extra latency between commit and publish. `LISTEN/NOTIFY` wakes the relay so
   it is small, with polling as a fallback.
 - Redis is never a source of truth. Everything in it can be rebuilt.
+
+## As built (2026-12-26)
+
+The relay polls once a second; `LISTEN/NOTIFY` is not implemented. It publishes
+to Redis for real-time updates, and there is no notification delivery yet.
+
+One path does not use the outbox: starting an investigation commits the run and
+then enqueues the job directly. If the enqueue fails, the run stays `QUEUED`.

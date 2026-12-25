@@ -20,7 +20,7 @@ convincing than pretending otherwise.
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Why not pgvector instead of a second datastore?" | At this scale it would be enough, and I say so in ADR-004. Qdrant buys native sparse+dense hybrid with tenant-filtered search, and keeps retrieval load off the OLTP database.                                               |
 | "Why sessions instead of JWT?"                    | Revocation. A stolen access token stays valid until expiry unless you keep a deny-list — which is a session store with extra steps (ADR-008). JWTs are still used where they fit: short-lived service-to-service delegation. |
-| "Why a Python service at all?"                    | LangGraph, Pydantic, RAGAS and embedding runtimes. It is stateless and has no database credentials for domain tables, so the boundary is narrow and justified.                                                               |
+| "Why a Python service at all?"                    | LangGraph, Pydantic and embedding runtimes. It is stateless and has no database credentials for domain tables, so the boundary is narrow and justified.                                                                      |
 | "Isn't the outbox over-engineering?"              | It is the difference between "the incident changed and nobody was told" being impossible versus merely unlikely. It is ~40 lines in the worker.                                                                              |
 | "Why can't the agent just roll back?"             | Because a confident paragraph, a poisoned runbook or an injected document would be enough to trigger it. Proposals as data (ADR-007) keep every dangerous verb owned by the API and executed as the approver.                |
 
@@ -89,6 +89,12 @@ Worth telling, because they are the kind of bug that does not show up in a demo.
 12. **A container that could not write its own cache.** The embedding model
     volume inherited root ownership, so the AI service crash-looped with
     `Permission denied` on first model download.
+13. **Watching an investigation made the API look unhealthy.** Progress is read
+    with `XREAD BLOCK`, which holds its Redis connection for up to five seconds,
+    and it ran on the client shared by the whole API. While a stream was open,
+    8 of 12 readiness checks timed out with 503. Each stream now has its own
+    connection. Put back on the shared client, a `PING` waits 4.8 seconds and
+    the new test fails.
 
 ## Testing philosophy
 
@@ -132,8 +138,9 @@ more than eight questions can support.
   real and reproducible, and they are not a benchmark.
 - **Generation quality is unmeasured.** Faithfulness and answer relevance need
   a judge model; the harness reports retrieval only and never averages the two.
-- **The logs, metrics and deployments are seeded tables**, not a live
-  observability stack (ADR-010).
+- **The telemetry is sample data.** Logs are read from a real Loki and code
+  changes from a real GitHub repository (ADR-012), but no live service writes
+  them. Metrics and deployment times are seeded tables (ADR-010).
 - **An approved rollback is recorded, not performed.** No deployment system is
   connected, and the execution result says so in plain words.
 - **Terraform and a live AWS deployment do not exist yet.**

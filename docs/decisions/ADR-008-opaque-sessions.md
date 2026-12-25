@@ -38,3 +38,8 @@ gateway token), where the audience and lifetime are controlled by us.
   in the sense that matters: any instance can serve any request.
 - Cookie-based auth requires care with cross-origin requests; the single-origin
   setup keeps that surface small.
+
+## As built (2026-12-26)
+
+Sessions are read from PostgreSQL on every request; there is no Redis cache.
+CSRF protection is `SameSite=Lax` alone, without the custom header.
