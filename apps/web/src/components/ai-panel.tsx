@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
-import { ConfidenceBar } from '@/components/badges';
+import { ConfidenceBar, Dot } from '@/components/badges';
+import { type Step, Steps } from '@/components/steps';
 import { Window } from '@/components/window';
 import {
   useDecideProposal,
@@ -13,6 +14,14 @@ import {
 } from '@/hooks/api';
 import { useRunStream } from '@/hooks/use-run-stream';
 import { ApiError } from '@/lib/api';
+import {
+  ACTION_LABELS,
+  PROPOSAL_STATUS_LABELS,
+  SOURCE_LABELS,
+  STEP_REASONS,
+  notInspectedInWords,
+} from '@/lib/labels';
+import { type ProgressRow, progressRows } from '@/lib/progress';
 import { type InvestigationResult, type Proposal } from '@/lib/types';
 
 interface AiPanelProps {
@@ -20,6 +29,7 @@ interface AiPanelProps {
   incidentId: string;
   canInvestigate: boolean;
   canApproveOperational: boolean;
+  now: number;
 }
 
 const DEFAULT_QUESTION = 'Investigate this incident and explain the probable cause.';
@@ -32,277 +42,459 @@ export function AiPanel({
   incidentId,
   canInvestigate,
   canApproveOperational,
+  now,
 }: AiPanelProps) {
-  const [question, setQuestion] = useState(DEFAULT_QUESTION);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const [streamUrl, setStreamUrl] = useState<string | null>(null);
 
   const runs = useRuns(organizationId, incidentId);
-  const latestRunId = activeRunId ?? runs.data?.data[0]?.id ?? null;
-  const run = useRun(organizationId, latestRunId);
-  const proposals = useProposals(organizationId, incidentId);
+  const runId = activeRunId ?? runs.data?.data[0]?.id ?? null;
+  const run = useRun(organizationId, runId);
+  const allProposals = useProposals(organizationId, incidentId);
   const start = useStartInvestigation(organizationId, incidentId);
   const decide = useDecideProposal(organizationId);
-  const { events, finished } = useRunStream(streamUrl);
 
-  // While a run is streaming the API has not stored the answer yet; once the
-  // stream ends we re-read the run, which is the persisted source of truth.
-  if (finished && streamUrl) {
-    setStreamUrl(null);
-    void run.refetch();
-    void runs.refetch();
-    void proposals.refetch();
-  }
+  // Derived from the stored run rather than remembered from the click, so a
+  // reload or a second engineer opening the page joins a run in progress.
+  const status = run.data?.status;
+  const live = status === 'QUEUED' || status === 'RUNNING';
+  const { events, finished } = useRunStream(
+    live && organizationId && runId ? `/api/orgs/${organizationId}/ai/runs/${runId}/stream` : null,
+  );
+  const running = live || start.isPending;
 
-  const result = run.data?.result;
-  const running = Boolean(streamUrl) || run.data?.status === 'RUNNING' || start.isPending;
+  // The agent reports it is done just before the worker stores the answer, so
+  // re-read the run until the stored copy, the source of truth, catches up.
+  const awaitingAnswer = live && finished;
+  const { refetch: refetchRun } = run;
+  const { refetch: refetchProposals } = allProposals;
+  useEffect(() => {
+    if (!awaitingAnswer) return;
+    const timer = setInterval(() => {
+      void refetchRun();
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      void refetchProposals();
+    };
+  }, [awaitingAnswer, refetchRun, refetchProposals]);
 
-  const onInvestigate = () => {
+  const result = running ? null : (run.data?.result ?? null);
+  const proposals = allProposals.data?.data ?? [];
+  const current = result ? proposals.filter((proposal) => proposal.runId === runId) : [];
+  const undecided = current.some((proposal) => isWaiting(proposal, now));
+
+  const investigate = (question: string) => {
     start.mutate(question, {
       onSuccess: (response) => {
         setActiveRunId(response.runId);
-        setStreamUrl(response.streamUrl);
       },
     });
   };
 
+  const steps: Step[] = [
+    { label: 'Problem', hint: 'Something broke', state: 'done' },
+    {
+      label: 'Investigation',
+      hint: running ? 'The AI is looking now' : result ? 'The AI looked into it' : 'Start here',
+      state: result ? 'done' : 'current',
+    },
+    {
+      label: 'Answer',
+      hint: result ? 'The likely cause' : 'Why it broke',
+      state: result ? 'done' : 'waiting',
+    },
+    {
+      label: 'Your decision',
+      hint: undecided
+        ? 'Waiting for a person'
+        : !result
+          ? 'You approve any fix'
+          : current.length > 0
+            ? 'Nothing left to decide'
+            : 'No action suggested',
+      state: undecided ? 'current' : result ? 'done' : 'waiting',
+    },
+  ];
+
+  const ask = (
+    <AskForm
+      again={Boolean(result)}
+      disabled={!canInvestigate || start.isPending}
+      onAsk={investigate}
+      error={
+        start.error
+          ? start.error instanceof ApiError
+            ? start.error.problem.title
+            : 'Could not start the investigation'
+          : null
+      }
+    />
+  );
+
   return (
-    <Window
-      title="AI investigation"
-      meta={run.data?.status ? run.data.status.toLowerCase() : 'idle'}
-    >
-      <div className="grid gap-4">
-        <div className="grid gap-2">
-          <label className="label-mono text-ink-muted" htmlFor="ai-question">
-            Question
-          </label>
-          <textarea
-            id="ai-question"
-            value={question}
-            onChange={(event) => {
-              setQuestion(event.target.value);
-            }}
-            rows={2}
-            disabled={!canInvestigate || running}
-            className="border border-ink bg-paper p-2 font-sans text-sm disabled:opacity-60"
-          />
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onInvestigate}
-              disabled={!canInvestigate || running || question.trim().length < 5}
-              className="border border-ink bg-ink px-3 py-1.5 text-paper disabled:opacity-40"
-            >
-              {running ? 'Investigating…' : 'Investigate with AI'}
-            </button>
-            {!canInvestigate ? (
-              <span className="label-mono text-ink-muted">
-                Your role cannot start investigations
-              </span>
-            ) : null}
-            {start.error ? (
-              <span className="label-mono text-sev1">
-                {start.error instanceof ApiError ? start.error.problem.title : 'Failed to start'}
-              </span>
-            ) : null}
+    <div className="grid content-start gap-6">
+      <Steps steps={steps} />
+
+      {running ? (
+        <Window title="The AI is investigating" meta="Usually under a minute">
+          <Progress rows={progressRows(events, finished)} saving={awaitingAnswer} />
+        </Window>
+      ) : null}
+
+      {!running && status === 'FAILED' ? (
+        <Window title="The investigation did not finish">
+          <p>Nothing was changed. You can try again.</p>
+          <Details summary="Technical details">
+            <p className="break-words font-mono text-xs">{run.data?.error ?? 'Unknown error'}</p>
+          </Details>
+          <div className="mt-5">{ask}</div>
+        </Window>
+      ) : null}
+
+      {!running && !result && status !== 'FAILED' && !runs.isPending && !run.isLoading ? (
+        <Window title="Find out why this happened">
+          <p>
+            The AI will read recent deployments, error logs, metrics and your team&rsquo;s own
+            documents, then explain the likely cause. It can only read. It cannot change anything.
+          </p>
+          <div className="mt-5">
+            {canInvestigate ? ask : <p className="text-ink-muted">Your role is view only.</p>}
           </div>
-        </div>
-
-        {events.length > 0 ? <ProgressList events={events} /> : null}
-
-        {result ? <ResultView result={result} /> : null}
-
-        {run.data?.status === 'FAILED' ? (
-          <p className="text-sev1">The investigation failed: {run.data.error ?? 'unknown error'}</p>
-        ) : null}
-
-        <ProposalList
-          proposals={proposals.data?.data ?? []}
-          canApproveOperational={canApproveOperational}
-          onDecide={(id, decision) => {
-            decide.mutate({ id, decision });
-          }}
-          pending={decide.isPending}
-          error={decide.error instanceof ApiError ? decide.error.problem.title : null}
-        />
-      </div>
-    </Window>
-  );
-}
-
-function ProgressList({
-  events,
-}: {
-  events: { id: string; event: string; label?: string | undefined }[];
-}) {
-  return (
-    <ol className="grid gap-1 border border-panel-edge bg-panel p-3">
-      {events
-        .filter((event) => event.label ?? event.event === 'run.completed')
-        .map((event) => (
-          <li key={event.id} className="label-mono flex items-center gap-2">
-            <span aria-hidden className="inline-block size-1.5 bg-accent-strong" />
-            {event.label ?? 'Finished'}
-          </li>
-        ))}
-    </ol>
-  );
-}
-
-function ResultView({ result }: { result: InvestigationResult }) {
-  return (
-    <div className="grid gap-4">
-      <div className="grid gap-2">
-        <ConfidenceBar value={result.confidence} />
-        <p className="text-sm">{result.summary}</p>
-      </div>
-
-      {result.probable_causes.length > 0 ? (
-        <section className="grid gap-1">
-          <h3 className="label-mono text-ink-muted">Probable causes</h3>
-          <ol className="grid gap-1">
-            {result.probable_causes.map((cause) => (
-              <li key={cause.description} className="border-l border-panel-edge pl-3 text-sm">
-                {cause.description}
-                <span className="label-mono ml-2 text-ink-muted">
-                  {Math.round(cause.confidence * 100)}%
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
+        </Window>
       ) : null}
 
-      {result.evidence.length > 0 ? (
-        <section className="grid gap-1">
-          <h3 className="label-mono text-ink-muted">Evidence</h3>
-          <ul className="grid gap-1">
-            {result.evidence.map((item) => (
-              <li key={item.source_id} className="border-l border-panel-edge pl-3 text-sm">
-                {item.explanation}
-                <span className="label-mono ml-2 text-accent-strong">{item.source_type}</span>
-              </li>
+      {result ? <Answer result={result} /> : null}
+
+      {current.length > 0 ? (
+        <Window title={undecided ? 'Your decision' : 'What was decided'}>
+          <ul className="grid gap-6">
+            {current.map((proposal) => (
+              <Decision
+                key={proposal.id}
+                proposal={proposal}
+                waiting={isWaiting(proposal, now)}
+                canDecide={
+                  OPERATIONAL_ACTIONS.has(proposal.actionType)
+                    ? canApproveOperational
+                    : canInvestigate
+                }
+                pending={decide.isPending}
+                onDecide={(decision) => {
+                  decide.mutate({ id: proposal.id, decision });
+                }}
+              />
             ))}
           </ul>
-        </section>
+          {decide.error ? (
+            <p role="alert" className="mt-4 text-sm text-sev1">
+              {decide.error instanceof ApiError
+                ? decide.error.problem.title
+                : 'Could not save your decision'}
+            </p>
+          ) : null}
+        </Window>
       ) : null}
 
-      {result.citations.length > 0 ? (
-        <section className="grid gap-1">
-          <h3 className="label-mono text-ink-muted">Sources</h3>
-          <ul className="grid gap-1">
-            {result.citations.map((citation) => (
-              <li key={citation.source_id} className="font-mono text-[11px] text-ink-muted">
-                {citation.label}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {result.recommended_actions.length > 0 ? (
-        <section className="grid gap-1">
-          <h3 className="label-mono text-ink-muted">Recommended</h3>
-          <ul className="grid gap-1">
-            {result.recommended_actions.map((action) => (
-              <li key={action.description} className="border-l border-panel-edge pl-3 text-sm">
-                {action.description}
-                <span className="label-mono ml-2 text-ink-muted">{action.urgency}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {result.not_inspected.length > 0 ? (
-        <section className="grid gap-1">
-          {/* Stated plainly: the assistant never implies it looked at more than it did. */}
-          <h3 className="label-mono text-ink-muted">Not inspected</h3>
-          <p className="text-sm text-ink-muted">{result.not_inspected.join(', ')}</p>
-        </section>
-      ) : null}
+      {result && canInvestigate ? <Details summary="Ask again">{ask}</Details> : null}
     </div>
   );
 }
 
-function ProposalList({
-  proposals,
-  canApproveOperational,
-  onDecide,
-  pending,
+/** The server refuses a stale proposal; do not offer a button that must fail. */
+function isWaiting(proposal: Proposal, now: number): boolean {
+  return proposal.status === 'PROPOSED' && new Date(proposal.expiresAt).getTime() > now;
+}
+
+function Details({ summary, children }: { summary: string; children: ReactNode }) {
+  return (
+    <details className="mt-4 text-sm">
+      <summary className="w-fit text-ink-muted underline underline-offset-4 hover:text-ink">
+        {summary}
+      </summary>
+      <div className="animate-rise mt-3">{children}</div>
+    </details>
+  );
+}
+
+function AskForm({
+  again,
+  disabled,
+  onAsk,
   error,
 }: {
-  proposals: Proposal[];
-  canApproveOperational: boolean;
-  onDecide: (id: string, decision: 'APPROVED' | 'REJECTED') => void;
-  pending: boolean;
+  again: boolean;
+  disabled: boolean;
+  onAsk: (question: string) => void;
   error: string | null;
 }) {
-  if (proposals.length === 0) return null;
+  const [question, setQuestion] = useState(DEFAULT_QUESTION);
+  return (
+    <form
+      className="grid justify-items-start gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onAsk(question.trim());
+      }}
+    >
+      <label className="grid w-full gap-1 text-sm">
+        <span className="text-ink-muted">Your question</span>
+        <input
+          value={question}
+          minLength={5}
+          maxLength={1000}
+          required
+          disabled={disabled}
+          onChange={(event) => {
+            setQuestion(event.target.value);
+          }}
+          className="w-full border border-ink bg-paper p-2.5 disabled:opacity-60"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={disabled}
+        className="border border-ink bg-ink px-5 py-2.5 text-paper transition-colors hover:bg-paper hover:text-ink disabled:opacity-40"
+      >
+        {again ? 'Investigate again' : 'Investigate with AI'}
+      </button>
+      {error ? (
+        <p role="alert" className="text-sm text-sev1">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function Progress({ rows, saving }: { rows: ProgressRow[]; saving: boolean }) {
+  return (
+    <ol className="grid gap-4" aria-live="polite">
+      {rows.length === 0 ? <ProgressItem label="Starting" state="running" /> : null}
+      {rows.map((row, index) => (
+        <ProgressItem
+          key={`${row.step}-${String(index)}`}
+          label={row.label}
+          reason={STEP_REASONS[row.step]}
+          state={row.state}
+        />
+      ))}
+      {saving ? <ProgressItem label="Saving the answer" state="running" /> : null}
+    </ol>
+  );
+}
+
+function ProgressItem({
+  label,
+  reason,
+  state,
+}: {
+  label: string;
+  reason?: string | undefined;
+  state: ProgressRow['state'];
+}) {
+  return (
+    <li className="animate-rise grid grid-cols-[1.25rem_1fr] items-baseline">
+      {state === 'running' ? (
+        <Dot className="bg-accent-strong" live />
+      ) : (
+        <span aria-hidden className={state === 'done' ? 'text-ok' : 'text-sev1'}>
+          {state === 'done' ? '✓' : '✕'}
+        </span>
+      )}
+      <span>
+        {label}
+        <span className="block text-sm text-ink-muted">
+          {state === 'failed' ? 'Could not read this. The answer will say so.' : reason}
+        </span>
+      </span>
+    </li>
+  );
+}
+
+const VISIBLE_EVIDENCE = 3;
+
+function Answer({ result }: { result: InvestigationResult }) {
+  // The first cause usually restates the summary; only others add anything.
+  const otherCauses = result.probable_causes.slice(1);
+  const hidden = result.evidence.slice(VISIBLE_EVIDENCE);
 
   return (
-    <section className="grid gap-2">
-      <h3 className="label-mono text-ink-muted">Proposed actions — approval required</h3>
-      {error ? <p className="label-mono text-sev1">{error}</p> : null}
-      <ul className="grid gap-2">
-        {proposals.map((proposal) => {
-          const needsAdmin = OPERATIONAL_ACTIONS.has(proposal.actionType);
-          const blocked = needsAdmin && !canApproveOperational;
-          const decided = proposal.status !== 'PROPOSED';
-          return (
-            <li key={proposal.id} className="border border-ink bg-panel p-3">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="label-mono">{proposal.actionType}</span>
-                <span className="label-mono text-ink-muted">{proposal.status.toLowerCase()}</span>
-              </div>
-              <p className="mt-1 text-sm">{proposal.rationale}</p>
-              {Object.keys(proposal.arguments).length > 0 ? (
-                <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                  {Object.entries(proposal.arguments)
-                    .map(([key, value]) => `${key}=${String(value)}`)
-                    .join(' ')}
-                </p>
-              ) : null}
+    <Window title="What went wrong" className="animate-rise">
+      <p className="text-lg leading-relaxed">{result.summary}</p>
+      <div className="mt-4">
+        <ConfidenceBar value={result.confidence} />
+      </div>
 
-              {proposal.executionResult ? (
-                <p className="mt-2 border-l border-ok pl-2 font-mono text-[11px]">
-                  {typeof proposal.executionResult.note === 'string'
-                    ? proposal.executionResult.note
-                    : 'executed'}
-                </p>
-              ) : null}
+      {otherCauses.length > 0 ? (
+        <Section title="Other possible causes">
+          <ul className="grid gap-2">
+            {otherCauses.map((cause) => (
+              <li key={cause.description}>
+                {cause.description}{' '}
+                <span className="text-sm text-ink-muted">
+                  ({Math.round(cause.confidence * 100)}%)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
-              {!decided ? (
-                <div className="mt-2 flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={blocked || pending}
-                    onClick={() => {
-                      onDecide(proposal.id, 'APPROVED');
-                    }}
-                    className="border border-ink bg-ink px-2 py-1 text-paper disabled:opacity-40"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => {
-                      onDecide(proposal.id, 'REJECTED');
-                    }}
-                    className="border border-ink px-2 py-1 disabled:opacity-40"
-                  >
-                    Reject
-                  </button>
-                  {blocked ? (
-                    <span className="label-mono text-ink-muted">Needs an admin to approve</span>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      {result.evidence.length > 0 ? (
+        <Section title="How it knows">
+          <EvidenceList items={result.evidence.slice(0, VISIBLE_EVIDENCE)} />
+          {hidden.length > 0 ? (
+            <Details summary={`Show ${String(hidden.length)} more`}>
+              <EvidenceList items={hidden} />
+            </Details>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {result.recommended_actions.length > 0 ? (
+        <Section title="What to do next">
+          <ul className="grid list-disc gap-2 pl-5">
+            {result.recommended_actions.map((action) => (
+              <li key={action.description}>{action.description}</li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {/* Stated plainly: the assistant never implies it looked at more than it did. */}
+      {result.not_inspected.length > 0 ? (
+        <Section title="What it did not check">
+          <p className="text-ink-muted">{notInspectedInWords(result.not_inspected)}</p>
+        </Section>
+      ) : null}
+
+      {result.citations.length > 0 ? (
+        <Details summary={`Exact sources it read (${String(result.citations.length)})`}>
+          <ul className="grid gap-1.5 break-words font-mono text-xs text-ink-muted">
+            {result.citations.map((citation) => (
+              <li key={citation.source_id}>
+                {citation.label}
+                {citation.url ? (
+                  <>
+                    {' '}
+                    <a
+                      href={citation.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-ink underline underline-offset-4"
+                    >
+                      See it on GitHub
+                    </a>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Details>
+      ) : null}
+    </Window>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mt-6 border-t border-panel pt-5">
+      <h3 className="mb-3 text-lg">{title}</h3>
+      {children}
     </section>
+  );
+}
+
+function EvidenceList({ items }: { items: InvestigationResult['evidence'] }) {
+  return (
+    <ul className="grid gap-3">
+      {items.map((item, index) => (
+        <li
+          key={`${item.source_id}-${String(index)}`}
+          className="animate-rise grid gap-x-4 sm:grid-cols-[7rem_1fr]"
+          style={{ animationDelay: `${String(index * 90)}ms` }}
+        >
+          <span className="text-sm text-ink-muted">
+            {SOURCE_LABELS[item.source_type] ?? item.source_type}
+          </span>
+          <span>{item.explanation}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Decision({
+  proposal,
+  waiting,
+  canDecide,
+  pending,
+  onDecide,
+}: {
+  proposal: Proposal;
+  waiting: boolean;
+  canDecide: boolean;
+  pending: boolean;
+  onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
+}) {
+  const action = ACTION_LABELS[proposal.actionType];
+  const expired = proposal.status === 'PROPOSED' && !waiting;
+  const note = proposal.executionResult?.note;
+  const args = Object.entries(proposal.arguments);
+
+  return (
+    <li>
+      <h3 className="text-xl">{action?.title ?? proposal.actionType}</h3>
+      <p className="mt-2">{proposal.rationale}</p>
+
+      {waiting ? (
+        <>
+          <p className="mt-2 text-sm text-ink-muted">
+            {canDecide
+              ? 'The AI only suggests. Nothing happens unless you approve it.'
+              : 'An owner or admin needs to decide this one.'}
+          </p>
+          {canDecide ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  onDecide('APPROVED');
+                }}
+                className="border border-ink bg-ink px-5 py-2.5 text-paper transition-colors hover:bg-paper hover:text-ink disabled:opacity-40"
+              >
+                {action?.approve ?? 'Approve'}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  onDecide('REJECTED');
+                }}
+                className="border border-ink px-5 py-2.5 transition-colors hover:bg-panel disabled:opacity-40"
+              >
+                Reject
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <p className="animate-rise mt-3 border-l-2 border-ink pl-3 text-sm">
+          {expired
+            ? 'This suggestion expired after an hour because the system may have changed. Investigate again for a fresh one.'
+            : (PROPOSAL_STATUS_LABELS[proposal.status] ?? proposal.status)}
+          {typeof note === 'string' ? <span className="block text-ink-muted">{note}</span> : null}
+        </p>
+      )}
+
+      {args.length > 0 ? (
+        <Details summary="Technical details">
+          <p className="break-all font-mono text-xs text-ink-muted">
+            {proposal.actionType} {args.map(([key, value]) => `${key}=${String(value)}`).join(' ')}
+          </p>
+        </Details>
+      ) : null}
+    </li>
   );
 }

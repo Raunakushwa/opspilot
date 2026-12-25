@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api';
 import {
   type AiRun,
   type AuditEntry,
+  type DataSource,
   type Incident,
   type Me,
   type Proposal,
@@ -156,5 +157,14 @@ export function useLogout() {
     mutationFn: async () => {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     },
+  });
+}
+
+export function useDataSources(organizationId: string | null) {
+  return useQuery({
+    queryKey: ['data-sources', organizationId],
+    queryFn: () =>
+      apiFetch<{ data: DataSource[] }>(`/api/orgs/${organizationId ?? ''}/data-sources`),
+    enabled: Boolean(organizationId),
   });
 }
