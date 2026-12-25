@@ -2,7 +2,7 @@
  * Estimated LLM cost.
  *
  * Prices change and vary by region, so this is explicitly an *estimate* from a
- * versioned table, surfaced as such in the UI. An unknown model costs zero
+ * versioned table, surfaced as such in the UI. An unknown model costs null
  * rather than a guessed number that would look authoritative.
  */
 

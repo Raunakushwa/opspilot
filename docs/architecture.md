@@ -20,7 +20,7 @@ in real time.
  ┌─────────────────┐   REST + SSE    ┌───────────────────────────────────────┐
  │ web  (Next.js)  │ ──────────────▶ │ api  (Node, Fastify)                  │
  │ App Router,     │                 │  :4000 public  REST, SSE, auth, RBAC  │
- │ TanStack Query  │                 │  :4001 internal Tool Gateway (planned)│
+ │ TanStack Query  │                 │  :4001 internal Tool Gateway          │
  └─────────────────┘                 └───┬──────────────┬──────────────▲─────┘
                           SQL (RLS-scoped)│              │ enqueue,     │ read tools
                                          ▼              ▼ cache, rate  │ (delegation JWT)
@@ -35,7 +35,7 @@ in real time.
                                        │  results    │      ▼          │
                                 ┌──────┴─────────────┴───────────┐     │
                                 │ worker (Node, BullMQ)          │     │
-                                │  outbox relay, notifications,  │     │
+                                │  outbox relay,                 │     │
                                 │  ingestion/AI job orchestration│     │
                                 └──────────────┬─────────────────┘     │
                                                │ internal HTTP         │
@@ -51,12 +51,12 @@ in real time.
 
 ## 2. Services
 
-| Service        | Responsibility                                                                                                                       | Why it is its own process                                                                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **web**        | UI and session-aware routing. No business rules.                                                                                     | Different runtime and deploy cadence.                                                                                                                                            |
-| **api**        | The only owner of domain writes, authentication, authorization and tenant isolation. Serves REST, SSE and the internal Tool Gateway. | Single authorization choke point. Stateless: sessions and pub/sub live in Redis.                                                                                                 |
-| **worker**     | Background jobs, retries, dead-letter handling, outbox relay.                                                                        | Keeps slow or unreliable work off the request path and scales separately.                                                                                                        |
-| **ai-service** | Chunking, embeddings, retrieval, reranking, LangGraph, LLM calls, evaluations.                                                       | The ML ecosystem (Pydantic, LangGraph, RAGAS, embedding runtimes) is a genuine reason for a second language. Stateless, and holds **no database credentials for domain tables**. |
+| Service        | Responsibility                                                                                                                      | Why it is its own process                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **web**        | UI and session-aware routing. No business rules.                                                                                    | Different runtime and deploy cadence.                                                                                                                                     |
+| **api**        | Every change a user makes, plus authentication, authorization and tenant isolation. Serves REST, SSE and the internal Tool Gateway. | Single authorization choke point. Stateless: sessions live in PostgreSQL, pub/sub and rate limits in Redis.                                                               |
+| **worker**     | Background jobs, retries, dead-letter handling, outbox relay. Stores investigation results.                                         | Keeps slow or unreliable work off the request path and scales separately.                                                                                                 |
+| **ai-service** | Chunking, embeddings, retrieval, reranking, LangGraph, LLM calls, evaluations.                                                      | The ML ecosystem (Pydantic, LangGraph, embedding runtimes) is a genuine reason for a second language. Stateless, and holds **no database credentials for domain tables**. |
 
 Four deployables, each with a concrete justification. No further splitting is
 planned; service boundaries follow failure domains and runtimes, not features.
@@ -71,8 +71,8 @@ These are the rules the rest of the design depends on.
 2. **PostgreSQL is the source of truth.** Qdrant and Redis are rebuildable:
    losing the vector index means re-indexing from `document_versions`.
 3. **State change, timeline event, audit record and outbox event commit in one
-   transaction.** A relay then publishes to Redis (real-time) and BullMQ
-   (notifications), so an event cannot be lost between commit and publish.
+   transaction.** A relay then publishes to Redis for real-time
+   updates, so an event cannot be lost between commit and publish.
 4. **Tenant isolation has three layers:** repository functions require an
    organization id; PostgreSQL row-level security scopes every tenant table;
    composite foreign keys `(org_id, id)` make a cross-tenant reference
@@ -96,7 +96,8 @@ These are the rules the rest of the design depends on.
 | Hybrid retrieval with RRF fusion and cross-encoder reranking                                   | `apps/ai-service`                     | built               |
 | LLM provider abstraction (OpenAI-compatible + deterministic fake)                              | `apps/ai-service`                     | built               |
 | LangGraph investigation agent with enforced provenance                                         | `apps/ai-service`                     | built               |
-| Tool gateway: eight read-only tools, scoped delegation tokens                                  | `apps/api`                            | built               |
+| Tool gateway: nine read-only tools, scoped delegation tokens                                   | `apps/api`                            | built               |
+| Evidence sources: logs from Loki, code changes from GitHub (ADR-012)                           | `apps/api`                            | built               |
 | Human approval: proposals, per-action permissions, execution, audit                            | `apps/api`                            | built               |
 | Web: login, incident list and detail, AI panel, approvals, audit log                           | `apps/web`                            | built               |
 | Retrieval evaluation harness with reproducible metrics                                         | `apps/ai-service`, `eval/`            | built               |
@@ -108,27 +109,26 @@ These are the rules the rest of the design depends on.
 
 ## 5. Request paths
 
-### Domain mutation (planned, Phase 3)
+### Domain mutation
 
 ```
 PATCH /api/orgs/:org/incidents/:id   (If-Match: "7")
   api ─ tx{ UPDATE incidents ... version=8 WHERE version=7
             INSERT incident_events, audit_logs, outbox_events } ─ commit
   worker/outbox-relay
-      ├─ PUBLISH redis org:{org}:incident:{id} → SSE fan-out to every connected client
-      └─ BullMQ SEND_NOTIFICATION → in-app / email / webhook
+      └─ PUBLISH redis opspilot:org:{org} → SSE fan-out to every connected client
 ```
 
 Optimistic concurrency uses a `version` column with `If-Match`; a stale write
 gets `412` rather than silently overwriting a colleague's change.
 
-### AI investigation (planned, Phase 4+)
+### AI investigation
 
 ```
 POST /api/orgs/:org/ai/investigations → 202 {runId, streamUrl}
   api: authorize, create ai_runs row, audit, enqueue
 GET  .../ai/runs/:runId/stream (SSE, resumable via Last-Event-ID)
-worker: mint delegation token → ai-service /internal/runs/{id}/execute
+worker: mint delegation token → ai-service /internal/investigations/run
 ai-service: LangGraph run, progress events → Redis stream, tool calls → api :4001
 worker: persist result, telemetry, tool calls, action proposals, audit — one transaction
 ```

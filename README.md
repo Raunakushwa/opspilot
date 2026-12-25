@@ -20,7 +20,8 @@ web (Next.js) ──REST+SSE──▶ api (Fastify) ──▶ PostgreSQL (source
                           worker (BullMQ) ──▶ ai-service (FastAPI + LangGraph) ──▶ Qdrant, LLM
 ```
 
-- The **api** is the only authorization authority and the only writer of domain data.
+- The **api** is the only authorization authority and handles every change a user makes.
+  The **worker** writes what background jobs produce, such as investigation results.
 - The **ai-service** has no database credentials; the agent reads through the api's
   Tool Gateway and can only _propose_ write actions, which a human approves.
 - Every domain change writes state, timeline event, audit log and an outbox event in
@@ -34,9 +35,9 @@ when a general-purpose agent can already read logs.
 ## Repository layout
 
 ```
-apps/        web · api · worker · ai-service
-packages/    config (lint/ts/prettier presets) · contracts · shared · database · ui
-infra/       docker · terraform
+apps/        web · api · worker · ai-service · mcp
+packages/    config (lint/ts/prettier presets) · database (schema, migrations, seed)
+infra/       docker · loki
 docs/        architecture, ADRs, interview notes
 eval/        RAG evaluation datasets
 ```
@@ -51,8 +52,8 @@ docker compose up --build  # or: make dev
 Open <http://localhost:3000> and sign in as **`ada@acme.test`** with
 **`demo-password-1234`**.
 
-The stack is `web`, `api`, `worker`, `ai-service`, `postgres`, `redis` and
-`qdrant`, plus a one-shot `migrate` job that applies migrations, provisions the
+The stack is `web`, `api`, `worker`, `ai-service`, `postgres`, `redis`,
+`qdrant` and `loki`, plus a one-shot `migrate` job that applies migrations, provisions the
 application database role and seeds a demo organization before anything else
 starts. If a port is taken, override it in `.env` (`POSTGRES_HOST_PORT`,
 `API_HOST_PORT`, …). `make help` lists every target.
@@ -88,6 +89,18 @@ The seed is designed to be solvable from evidence rather than from a story:
 A good investigation connects the deploy to the error pattern, cites the
 postmortem, and proposes a rollback — which an **admin** must approve before
 anything is recorded as executed.
+
+### Where the evidence comes from
+
+| Evidence                    | Source                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------- |
+| Logs                        | Grafana Loki, filled with sample log lines at startup                                   |
+| Code changes                | GitHub: [opspilot-demo-payments](https://github.com/Raunakushwa/opspilot-demo-payments) |
+| Metrics, deployment history | sample rows in PostgreSQL                                                               |
+
+`LOG_SOURCE=database` reads sample logs from PostgreSQL instead, and
+`GITHUB_REPOS` maps each service to its repository
+([ADR-012](docs/decisions/ADR-012-real-evidence-sources.md)).
 
 ### Demo accounts
 

@@ -32,3 +32,7 @@ reconnects can resume with `Last-Event-ID`.
 - HTTP/2 is needed in production to avoid the per-origin connection limit, and
   the load balancer's idle timeout must exceed the heartbeat interval.
 - Presence uses a heartbeat request rather than the socket itself.
+
+## As built (2026-12-26)
+
+Presence is not implemented.

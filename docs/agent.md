@@ -8,6 +8,7 @@ dishonesty structurally impossible rather than merely discouraged.
 
 ```
 START → UnderstandIncident → PlanInvestigation ─┬─▶ get_deployments   ─┐
+                                                ├─▶ get_code_changes  │
                                                 ├─▶ get_log_patterns  │  (only the
                                                 ├─▶ get_metrics       │   planned
                                                 ├─▶ search_documents  │   steps, run
@@ -18,9 +19,10 @@ START → UnderstandIncident → PlanInvestigation ─┬─▶ get_deployments 
                                                     ReviewAnswer → END
 ```
 
-Implemented with LangGraph and explicit state (ADR-005). The planner emits a
-structured plan, and conditional routing runs only those steps, so a question
-about a runbook does not also query metrics and logs. Independent reads run
+Implemented with LangGraph and explicit state (ADR-005). The graph itself is a
+straight line of five nodes. The choice is in the plan: the planner names the
+tools worth running and the gather step runs only those, so a question about a
+runbook does not also query metrics and logs. Independent reads run
 concurrently — an investigation that takes a minute because it queried four
 sources in series is a worse product.
 
@@ -77,7 +79,7 @@ failure the graph handles — never an exception escaping mid-investigation.
 Prompts are versioned (`PROMPT_VERSION`) and recorded with every run alongside
 the model, token counts, per-tool latency and an estimated cost. Cost comes
 from a versioned price table and is labelled an estimate; an unknown model
-costs zero rather than a guessed number that would look authoritative.
+has no cost recorded, rather than a guess or a zero that would look authoritative.
 
 ## What is deliberately absent
 

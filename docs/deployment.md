@@ -47,7 +47,7 @@ that builds every image, starts the Compose stack, probes each service including
 the web→api proxy, and asserts the application database role has neither
 `SUPERUSER` nor `BYPASSRLS`.
 
-## AWS (planned, Phase 8)
+## AWS (planned, not built)
 
 | Component                    | Service                                                             |
 | ---------------------------- | ------------------------------------------------------------------- |
@@ -59,10 +59,8 @@ the web→api proxy, and asserts the application database role has neither
 | Secrets                      | Secrets Manager, injected as task secrets — never baked into images |
 | Images                       | ECR, built in CI                                                    |
 | Observability                | CloudWatch logs and metrics; JSON logs already carry request IDs    |
-| Infrastructure as code       | Terraform under `infra/terraform`                                   |
+| Infrastructure as code       | Terraform (not written yet)                                         |
 
-For the portfolio demo the running deployment is a single small VM with Docker
-Compose and a scheduled seed reset. The Terraform is written and validated with
-`terraform plan` rather than kept permanently running, because a managed stack
-costs real money to leave up. This document will say plainly which of the two is
-live at any time.
+This table is a design. No Terraform exists in this repository and nothing runs
+on AWS. The project runs locally with Docker Compose, and CI starts the same
+stack on every change.

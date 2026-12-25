@@ -16,8 +16,8 @@ security** — so the application must not own its tables.
 
 Migrations cannot create the login user: they would have to contain a password.
 The `migrate` container therefore runs two steps — apply migrations, then
-provision the login role from environment/secret values. In AWS that second step
-is Terraform reading from Secrets Manager.
+provision the login role from environment/secret values. In AWS those values
+would come from Secrets Manager.
 
 Verified by integration tests and re-checked by CI in the running stack: the
 application role is not a superuser, cannot bypass RLS, cannot create or alter
@@ -67,7 +67,10 @@ least one policy, so adding a tenant table without a policy fails CI.
 - **Audit**: `audit_logs` is append-only — the application role is granted
   `INSERT`/`SELECT` only, and a trigger rejects `UPDATE`/`DELETE`.
 
-## Planned tables
+## Table design
+
+The full design. Comments, mentions, subscriptions, notifications, conversations
+and evaluation tables are planned; `packages/database/src/schema` holds what exists.
 
 ```
 IDENTITY      organizations · users · memberships · sessions · teams · team_members · projects · services

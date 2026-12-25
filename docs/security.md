@@ -20,7 +20,7 @@ a control that does not exist.
 | Containers run as non-root with signal forwarding                                                                                        | `infra/docker`                                |
 | Dependency install scripts blocked by default; each exception reviewed                                                                   | `pnpm-workspace.yaml`                         |
 | Package versions younger than 24h refused (`minimumReleaseAge`) — most malicious npm releases are caught within hours                    | `pnpm-workspace.yaml`                         |
-| Secret scanning on commit (gitleaks) and Dependabot updates                                                                              | tooling, `.github`                            |
+| Dependabot updates for dependencies and CI actions                                                                                       | `.github`                                     |
 
 ## Implemented — authentication and authorization
 
@@ -51,8 +51,6 @@ composite foreign keys.
   introduce tool names outside the planner's allowlist.
 - **Provenance enforcement**: citations are validated in code against the run's
   ledger; unknown references are stripped and flagged.
-- **Cache keys include tenant and user context**, so nothing tenant-specific is
-  ever served across a boundary.
 
 ## Known gaps
 
@@ -60,10 +58,8 @@ composite foreign keys.
 - **No commit-time secret scanning** (gitleaks or equivalent); `.env` being
   git-ignored is the only current protection.
 - **CSRF relies on `SameSite=Lax` alone** today; the custom-header requirement
-  described above is designed but not enforced.
+  in ADR-008 is designed but not enforced.
 - **Notification delivery** (email, webhooks) is unimplemented, so no outbound
   webhook signing exists yet.
 - **The demo deploy adapter is simulated**: an approved rollback is recorded
   and audited, not performed. The response says so.
-- No commit-time secret scanning yet (e.g. gitleaks in a pre-commit hook or a
-  CI job); `.env` being git-ignored is the only current protection.
