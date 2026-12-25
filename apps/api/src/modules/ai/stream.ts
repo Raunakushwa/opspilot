@@ -33,6 +33,20 @@ export async function streamRunEvents({
   maxDurationMs = 10 * 60_000,
   heartbeatMs = 15_000,
 }: StreamOptions): Promise<void> {
+  // XREAD BLOCK holds its connection until something arrives. On the shared
+  // client that would stall every other command the API sends to Redis:
+  // readiness checks, rate limits and new jobs. So each stream has its own.
+  const connection = redis.duplicate({ lazyConnect: true });
+  // Failures reach the caller through the awaited commands below.
+  connection.on('error', () => undefined);
+  try {
+    await connection.connect();
+  } catch (err) {
+    // Otherwise it would keep retrying in the background with nobody waiting.
+    connection.disconnect();
+    throw err;
+  }
+
   reply.raw.writeHead(200, {
     'content-type': 'text/event-stream',
     'cache-control': 'no-cache, no-transform',
@@ -47,10 +61,12 @@ export async function streamRunEvents({
   // Held in an object rather than a local: the only assignment happens inside
   // the close handler, and TypeScript would otherwise narrow a plain `let` to
   // the literal `false` for the rest of the function.
-  const client = { closed: false };
+  const client = { closed: reply.raw.destroyed };
 
   reply.raw.on('close', () => {
     client.closed = true;
+    // Ends a read that is still waiting, instead of holding it for seconds.
+    connection.disconnect();
   });
 
   // A comment line keeps intermediaries from closing an idle connection.
@@ -61,7 +77,7 @@ export async function streamRunEvents({
   try {
     while (!client.closed && Date.now() < deadline) {
       // BLOCK returns null on timeout, which is the idle case, not an error.
-      const response = await redis.xread('BLOCK', 5000, 'STREAMS', key, cursor);
+      const response = await connection.xread('BLOCK', 5000, 'STREAMS', key, cursor);
       if (response === null) continue;
 
       for (const [, entries] of response) {
@@ -76,7 +92,11 @@ export async function streamRunEvents({
         }
       }
     }
+  } catch (err) {
+    // Disconnecting above rejects the pending read; that is a normal ending.
+    if (!client.closed) throw err;
   } finally {
+    connection.disconnect();
     clearInterval(heartbeat);
     if (!client.closed) reply.raw.end();
   }
