@@ -1,6 +1,6 @@
 # ADR-010: Seeded logs, metrics and deployments behind adapters
 
-- **Status**: Accepted
+- **Status**: Accepted; logs superseded by [ADR-012](ADR-012-real-evidence-sources.md)
 - **Date**: 2026-09-22
 
 ## Context
@@ -13,7 +13,9 @@ Loki and a deployment system locally would add three dependencies to
 
 Logs, metrics and deployments are ordinary PostgreSQL tables populated by a
 deterministic seed that contains a designed incident scenario. They are read
-through `LogSource`, `MetricSource` and `DeploySource` interfaces.
+through the API's tool repository. (This record first named `LogSource`,
+`MetricSource` and `DeploySource` interfaces; only `LogSource` exists, since
+ADR-012.)
 
 ## Alternatives considered
 

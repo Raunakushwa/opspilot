@@ -15,6 +15,7 @@ import { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { mintDelegationToken } from './delegation.js';
+import { createToolRepository } from './repository.js';
 import { buildToolGateway } from './server.js';
 
 const APP_USER = 'opspilot_app';
@@ -220,6 +221,18 @@ describe('the tools answer the demo scenario', () => {
 
     const deployments = body<ToolResponse>(response).result as { version: string }[];
     expect(deployments[0]?.version).toBe('v2026.9.20-1');
+  });
+
+  it('has no code changes to show until a repository is connected', async () => {
+    const response = await callTool('get_code_changes', { service: 'payment-service', ...window });
+
+    expect(body<ToolResponse>(response)).toMatchObject({ ok: true, result: [] });
+  });
+
+  it('knows the organization behind an id, which decides whose repositories are read', async () => {
+    const repository = createToolRepository(db);
+
+    expect(await repository.getOrganizationSlug(organizationId)).toBe('acme');
   });
 
   it('groups the error logs into the pattern that explains the failure', async () => {

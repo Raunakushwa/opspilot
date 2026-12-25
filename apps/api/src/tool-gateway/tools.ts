@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { type Permission } from '../platform/authorization.js';
+import { type CodeSource } from '../sources/github.js';
+import { type LogSource } from '../sources/log-source.js';
 import { type ToolRepository } from './repository.js';
 
 /**
@@ -17,6 +19,8 @@ import { type ToolRepository } from './repository.js';
 export interface ToolContext {
   organizationId: string;
   repository: ToolRepository;
+  logs: LogSource;
+  code: CodeSource;
 }
 
 export interface ToolDefinition<TSchema extends z.ZodType> {
@@ -98,6 +102,17 @@ export const TOOLS = [
   }),
 
   defineTool({
+    name: 'get_code_changes',
+    description:
+      'The commits and changed lines each recent deployment of a service shipped, compared with the version before it. Use it to see exactly what a suspicious deployment changed.',
+    permission: 'service:read',
+    progressLabel: 'Reading the code that changed',
+    schema: z.object({ service: z.string().min(1).max(100), window_minutes: windowMinutes }),
+    execute: (args, ctx) =>
+      ctx.code.getChanges(ctx.organizationId, args.service, since(args.window_minutes)),
+  }),
+
+  defineTool({
     name: 'get_logs',
     description:
       'Log lines for a service in a time window, optionally filtered by level and a search term.',
@@ -111,7 +126,7 @@ export const TOOLS = [
       limit,
     }),
     execute: (args, ctx) =>
-      ctx.repository.getLogs(ctx.organizationId, args.service, {
+      ctx.logs.getLogs(ctx.organizationId, args.service, {
         since: since(args.window_minutes),
         levels: args.levels,
         query: args.query,
@@ -127,7 +142,7 @@ export const TOOLS = [
     progressLabel: 'Grouping error patterns',
     schema: z.object({ service: z.string().min(1).max(100), window_minutes: windowMinutes, limit }),
     execute: (args, ctx) =>
-      ctx.repository.getLogPatterns(
+      ctx.logs.getLogPatterns(
         ctx.organizationId,
         args.service,
         since(args.window_minutes),

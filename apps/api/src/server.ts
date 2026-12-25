@@ -12,6 +12,9 @@ import { createAiService } from './modules/ai/service.js';
 import { createIncidentRepository } from './modules/incidents/repository.js';
 import { createIncidentService } from './modules/incidents/service.js';
 import { createOrganizationRepository } from './modules/organizations/repository.js';
+import { createGitHubCodeSource } from './sources/github.js';
+import { createDatabaseLogSource } from './sources/log-source.js';
+import { createLokiLogSource } from './sources/loki.js';
 import { createToolRepository } from './tool-gateway/repository.js';
 import { buildToolGateway } from './tool-gateway/server.js';
 import { createOrganizationService } from './modules/organizations/service.js';
@@ -45,6 +48,15 @@ async function main(): Promise<void> {
   });
   const incidents = createIncidentService(createIncidentRepository(db));
   const toolRepository = createToolRepository(db);
+  const logs =
+    config.LOG_SOURCE === 'loki'
+      ? createLokiLogSource({ url: config.LOKI_URL })
+      : createDatabaseLogSource(toolRepository);
+  const code = createGitHubCodeSource({
+    repositories: config.GITHUB_REPOS,
+    repository: toolRepository,
+    token: config.GITHUB_TOKEN,
+  });
 
   // Producing the job here keeps the API stateless: the run outlives the
   // request, and the worker owns its execution.
@@ -79,6 +91,7 @@ async function main(): Promise<void> {
     incidents,
     ai: { service: ai, redis },
     realtime: createRealtimeHub(redis),
+    dataSources: { logs, code },
     db,
     rateLimitRedis: redis,
   });
@@ -126,7 +139,7 @@ async function main(): Promise<void> {
   // The gateway listens on its own port so it can be kept off the public
   // load balancer entirely, rather than relying on a path prefix.
   if (config.INTERNAL_JWT_SECRET) {
-    const gateway = buildToolGateway({ db, secret: config.INTERNAL_JWT_SECRET });
+    const gateway = buildToolGateway({ db, secret: config.INTERNAL_JWT_SECRET, logs, code });
     await gateway.listen({ host: config.API_HOST, port: config.INTERNAL_PORT });
     app.addHook('onClose', async () => {
       await gateway.close();

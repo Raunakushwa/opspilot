@@ -76,12 +76,17 @@ export interface SeedDeployment {
   status?: string;
 }
 
-/** The 09:12 payment-service deploy is the cause; the rest is background. */
+/**
+ * The 09:12 payment-service deploy is the cause; the rest is background.
+ *
+ * The payment-service commits are real, in Raunakushwa/opspilot-demo-payments,
+ * so the agent can read what each release changed. The others are placeholders.
+ */
 export const DEPLOYMENTS: SeedDeployment[] = [
   {
     service: 'payment-service',
     version: 'v2026.9.20-1',
-    commitSha: '41f2c9e',
+    commitSha: 'f4ee204671658fa3992599a1ee1abd21bb5bcc41',
     changeSummary:
       'Switch payments Postgres client to pgBouncer transaction pooling; reduce pool max from 40 to 8 per pod.',
     deployedBy: 'grace@acme.test',
@@ -114,7 +119,7 @@ export const DEPLOYMENTS: SeedDeployment[] = [
   {
     service: 'payment-service',
     version: 'v2026.9.16-4',
-    commitSha: '0e7d5c1',
+    commitSha: '4645bf4ce354d8f694f872fa0d081ddc037a5e31',
     changeSummary: 'Add refund reason codes.',
     deployedBy: 'grace@acme.test',
     minutesBeforeIncident: 5_760,
@@ -122,7 +127,7 @@ export const DEPLOYMENTS: SeedDeployment[] = [
   {
     service: 'payment-service',
     version: 'v2026.9.12-2',
-    commitSha: 'cc4419d',
+    commitSha: '33237f6d57adf2387df45934df42be18053d62a1',
     changeSummary: 'Upgrade card network SDK.',
     deployedBy: 'grace@acme.test',
     minutesBeforeIncident: 11_520,
@@ -154,7 +159,7 @@ export const DEPLOYMENTS: SeedDeployment[] = [
   {
     service: 'payment-service',
     version: 'v2026.9.05-1',
-    commitSha: '2b90aa7',
+    commitSha: 'e9620fe92ea8b6a00d93b8705846db2238406a3e',
     changeSummary: 'Structured logging for authorisation failures.',
     deployedBy: 'grace@acme.test',
     minutesBeforeIncident: 21_600,

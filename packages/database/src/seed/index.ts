@@ -21,6 +21,7 @@ import {
   users,
 } from '../schema/index.js';
 import { withTenant, withoutTenant } from '../tenant.js';
+import { type SeedLog } from './loki.js';
 import {
   DEMO_INCIDENT,
   DEPLOYMENTS,
@@ -52,6 +53,8 @@ export interface SeedResult {
   organizationId: string;
   demoIncidentId: string;
   counts: Record<string, number>;
+  /** The seeded log lines, for sending to an external log store as well. */
+  logs: SeedLog[];
 }
 
 /**
@@ -63,7 +66,6 @@ export interface SeedResult {
  */
 export async function seed(db: Database): Promise<SeedResult> {
   const passwordHash = await hash(DEMO_PASSWORD, ARGON2);
-  const INCIDENT_START = incidentStart();
 
   await withoutTenant(db, async (tx) => {
     await tx
@@ -90,6 +92,15 @@ export async function seed(db: Database): Promise<SeedResult> {
   });
 
   return withTenant(db, ORG_ID, async (tx) => {
+    // A re-seed keeps the original start. Otherwise logs and metrics would move
+    // to "now" while the incident and its deployment stay where they were.
+    const [existing] = await tx
+      .select({ createdAt: incidents.createdAt })
+      .from(incidents)
+      .where(eq(incidents.id, id('incident:demo')))
+      .limit(1);
+    const INCIDENT_START = existing?.createdAt ?? incidentStart();
+
     await tx
       .insert(memberships)
       .values(
@@ -133,7 +144,11 @@ export async function seed(db: Database): Promise<SeedResult> {
           finishedAt: minutes(INCIDENT_START, -deployment.minutesBeforeIncident + 4),
         })),
       )
-      .onConflictDoNothing();
+      // Updated so an existing demo database picks up the real commits.
+      .onConflictDoUpdate({
+        target: deployments.id,
+        set: { commitSha: sql`excluded.commit_sha` },
+      });
 
     // --- knowledge base ----------------------------------------------------
     for (const document of DOCUMENTS) {
@@ -361,9 +376,24 @@ export async function seed(db: Database): Promise<SeedResult> {
       UNION ALL SELECT 'users', count(*)::int FROM memberships
     `);
 
+    const slugs = new Map(SERVICES.map(({ slug }) => [id(`service:${slug}`), slug]));
+    const logs = logRows.map((row): SeedLog => ({
+      service: slugs.get(row.serviceId) ?? '',
+      ts: row.ts,
+      level: row.level,
+      message: row.message,
+      attributes: {
+        ...Object.fromEntries(
+          Object.entries(row.attributes ?? {}).map(([key, value]) => [key, String(value)]),
+        ),
+        ...(row.traceId ? { trace_id: row.traceId } : {}),
+      },
+    }));
+
     return {
       organizationId: ORG_ID,
       demoIncidentId,
+      logs,
       counts: Object.fromEntries(counts.rows.map((row) => [row.table, row.total])),
     };
   });

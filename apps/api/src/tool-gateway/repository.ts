@@ -6,6 +6,7 @@ import {
   incidentServices,
   logEntries,
   metricPoints,
+  organizations,
   services,
 } from '@opspilot/database/schema';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
@@ -19,6 +20,16 @@ import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
  */
 export function createToolRepository(db: Database) {
   return {
+    getOrganizationSlug: async (orgId: string) =>
+      withTenant(db, orgId, async (tx) => {
+        const [organization] = await tx
+          .select({ slug: organizations.slug })
+          .from(organizations)
+          .where(eq(organizations.id, orgId))
+          .limit(1);
+        return organization?.slug;
+      }),
+
     searchIncidents: async (orgId: string, query: string, limit: number) =>
       withTenant(db, orgId, (tx) =>
         tx

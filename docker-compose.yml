@@ -38,6 +38,16 @@ services:
     # No shell or HTTP client in the image, so there is no useful healthcheck;
     # the AI service's /readyz reports Qdrant availability instead.
 
+  loki:
+    image: grafana/loki:3.5.8
+    command: ['-config.file=/etc/loki/config.yaml']
+    # No published port: anything that can reach Loki can name any tenant, so
+    # only the other containers may.
+    volumes:
+      - './infra/loki/config.yaml:/etc/loki/config.yaml:ro,z'
+      - 'loki-data:/loki'
+    # No shell in the image, so no healthcheck; the seed step retries instead.
+
   migrate:
     build:
       context: .
@@ -59,8 +69,10 @@ services:
       # row-level security the API does.
       DATABASE_URL: ${DATABASE_URL:?}
       SEED_DEMO: ${SEED_DEMO:-true}
+      LOKI_URL: ${LOKI_URL-http://loki:3100}
     depends_on:
       postgres: { condition: service_healthy }
+      loki: { condition: service_started }
     restart: 'no'
 
   api:
@@ -83,6 +95,11 @@ services:
       AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-5}
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:-}
       INTERNAL_PORT: 4001
+      # Where the agent's evidence comes from (ADR-012).
+      LOG_SOURCE: ${LOG_SOURCE:-loki}
+      LOKI_URL: ${LOKI_URL:-http://loki:3100}
+      GITHUB_REPOS: ${GITHUB_REPOS-acme/payment-service=Raunakushwa/opspilot-demo-payments}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       DELEGATION_TTL_SECONDS: ${DELEGATION_TTL_SECONDS:-900}
     ports: ['${API_HOST_PORT:-4000}:4000']
     depends_on:
@@ -194,4 +211,5 @@ volumes:
   postgres-data:
   redis-data:
   qdrant-data:
+  loki-data:
   ollama-data:

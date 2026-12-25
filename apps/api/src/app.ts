@@ -24,6 +24,7 @@ import { type OrganizationService } from './modules/organizations/service.js';
 import { registerOrgContext } from './platform/org-context.js';
 import { type RealtimeHub } from './realtime/hub.js';
 import { registerRealtimeRoutes } from './realtime/routes.js';
+import { type DataSourcesOptions, registerDataSourceRoutes } from './sources/routes.js';
 
 export interface AppDependencies {
   config: Config;
@@ -33,6 +34,7 @@ export interface AppDependencies {
   incidents?: IncidentService;
   ai?: { service: AiOrchestrationService; redis: Redis };
   realtime?: RealtimeHub;
+  dataSources?: DataSourcesOptions;
   /** Database used by the organization-context hook to resolve membership. */
   db?: Database;
   /** Redis client backing the rate limiter; omitted in tests for an in-memory limiter. */
@@ -72,6 +74,7 @@ export async function buildApp({
   incidents,
   ai,
   realtime,
+  dataSources,
   db,
   rateLimitRedis,
 }: AppDependencies): Promise<FastifyInstance> {
@@ -146,6 +149,10 @@ export async function buildApp({
 
   if (realtime) {
     registerRealtimeRoutes(app, realtime);
+  }
+
+  if (dataSources) {
+    registerDataSourceRoutes(app, dataSources);
   }
 
   return app;

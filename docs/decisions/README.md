@@ -16,5 +16,6 @@ seriously considered, and the consequences — including the ones we dislike.
 | [009](ADR-009-tenant-isolation.md)                 | Path-scoped tenancy with row-level security      | Accepted |
 | [010](ADR-010-seeded-telemetry-adapters.md)        | Seeded logs/metrics/deployments behind adapters  | Accepted |
 | [011](ADR-011-product-layer-vs-general-agent.md)   | A product layer, not just an agent with tools    | Accepted |
+| [012](ADR-012-real-evidence-sources.md)            | Logs from Loki, code changes from GitHub         | Accepted |
 
 Template: [ADR-000-template.md](ADR-000-template.md)

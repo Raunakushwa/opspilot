@@ -219,3 +219,39 @@ def test_untrusted_wrapper_cannot_be_escaped() -> None:
     assert wrapped.count("</untrusted_data>") == 1
     assert wrapped.endswith("</untrusted_data>")
     assert wrapped.index("<untrusted_data>") == 0
+
+
+def test_a_code_change_citation_links_to_the_public_comparison() -> None:
+    ledger = Ledger()
+    url = "https://github.com/acme/payments/compare/a...b"
+    ledger.record_tool(
+        ToolRecord(
+            tool_call_id="call-1",
+            tool="get_code_changes",
+            arguments={"service": "payment-service"},
+            ok=True,
+            result=[{"version": "v2", "url": url}],
+        )
+    )
+
+    [citation] = ledger.citations(["call-1"])
+
+    assert citation.source_type == "code"
+    assert citation.url == url
+
+
+def test_only_https_addresses_become_links() -> None:
+    ledger = Ledger()
+    ledger.record_tool(
+        ToolRecord(
+            tool_call_id="call-1",
+            tool="get_code_changes",
+            arguments={},
+            ok=True,
+            result=[{"url": "javascript:alert(1)"}],
+        )
+    )
+
+    [citation] = ledger.citations(["call-1"])
+
+    assert citation.url is None
