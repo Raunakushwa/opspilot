@@ -29,6 +29,11 @@ interface AiPanelProps {
   incidentId: string;
   canInvestigate: boolean;
   canApproveOperational: boolean;
+  /** The incident is resolved or closed, so nothing is left to decide. */
+  over: boolean;
+  resolving: boolean;
+  resolveError: string | null;
+  onResolve: () => void;
   now: number;
 }
 
@@ -42,6 +47,10 @@ export function AiPanel({
   incidentId,
   canInvestigate,
   canApproveOperational,
+  over,
+  resolving,
+  resolveError,
+  onResolve,
   now,
 }: AiPanelProps) {
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
@@ -82,6 +91,9 @@ export function AiPanel({
   const proposals = allProposals.data?.data ?? [];
   const current = result ? proposals.filter((proposal) => proposal.runId === runId) : [];
   const undecided = current.some((proposal) => isWaiting(proposal, now));
+  // Expired is not decided: nobody answered, so the page must still ask.
+  const expired = !undecided && !over && current.some((proposal) => isExpired(proposal, now));
+  const approved = current.some((proposal) => proposal.status === 'EXECUTED');
 
   const investigate = (question: string) => {
     start.mutate(question, {
@@ -104,15 +116,22 @@ export function AiPanel({
       state: result ? 'done' : 'waiting',
     },
     {
-      label: 'Your decision',
+      label: 'Decision',
       hint: undecided
-        ? 'Waiting for a person'
-        : !result
-          ? 'You approve any fix'
-          : current.length > 0
-            ? 'Nothing left to decide'
-            : 'No action suggested',
-      state: undecided ? 'current' : result ? 'done' : 'waiting',
+        ? 'Approve or reject'
+        : expired
+          ? 'The suggestion expired'
+          : !result
+            ? 'You approve any fix'
+            : current.length > 0
+              ? 'Nothing left to decide'
+              : 'No action suggested',
+      state: undecided || expired ? 'current' : result ? 'done' : 'waiting',
+    },
+    {
+      label: 'Resolved',
+      hint: over ? 'It is over' : 'Mark it when it is fixed',
+      state: over ? 'done' : result && !undecided && !expired ? 'current' : 'waiting',
     },
   ];
 
@@ -166,7 +185,7 @@ export function AiPanel({
       {result ? <Answer result={result} /> : null}
 
       {current.length > 0 ? (
-        <Window title={undecided ? 'Your decision' : 'What was decided'}>
+        <Window title={undecided || expired ? 'Your decision' : 'What was decided'}>
           <ul className="grid gap-6">
             {current.map((proposal) => (
               <Decision
@@ -179,6 +198,13 @@ export function AiPanel({
                     : canInvestigate
                 }
                 pending={decide.isPending}
+                onAskAgain={
+                  canInvestigate && !over && !start.isPending
+                    ? () => {
+                        investigate(DEFAULT_QUESTION);
+                      }
+                    : null
+                }
                 onDecide={(decision) => {
                   decide.mutate({ id: proposal.id, decision });
                 }}
@@ -192,8 +218,28 @@ export function AiPanel({
                 : 'Could not save your decision'}
             </p>
           ) : null}
+          {approved && !over && canInvestigate ? (
+            <div className="mt-5 border-t border-panel pt-5">
+              <p className="mb-3">Is the problem gone? Close the loop for your team.</p>
+              <button
+                type="button"
+                disabled={resolving}
+                onClick={onResolve}
+                className="border border-ink bg-ink px-5 py-2.5 text-paper transition-colors hover:bg-paper hover:text-ink disabled:opacity-40"
+              >
+                Mark as resolved
+              </button>
+              {resolveError ? (
+                <p role="alert" className="mt-3 text-sm text-sev1">
+                  {resolveError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </Window>
       ) : null}
+
+      {result ? <Evidence result={result} /> : null}
 
       {result && canInvestigate ? <Details summary="Ask again">{ask}</Details> : null}
     </div>
@@ -203,6 +249,12 @@ export function AiPanel({
 /** The server refuses a stale proposal; do not offer a button that must fail. */
 function isWaiting(proposal: Proposal, now: number): boolean {
   return proposal.status === 'PROPOSED' && new Date(proposal.expiresAt).getTime() > now;
+}
+
+function isExpired(proposal: Proposal, now: number): boolean {
+  return (
+    proposal.status === 'EXPIRED' || (proposal.status === 'PROPOSED' && !isWaiting(proposal, now))
+  );
 }
 
 function Details({ summary, children }: { summary: string; children: ReactNode }) {
@@ -316,7 +368,6 @@ const VISIBLE_EVIDENCE = 3;
 function Answer({ result }: { result: InvestigationResult }) {
   // The first cause usually restates the summary; only others add anything.
   const otherCauses = result.probable_causes.slice(1);
-  const hidden = result.evidence.slice(VISIBLE_EVIDENCE);
 
   return (
     <Window title="What went wrong" className="animate-rise">
@@ -339,16 +390,25 @@ function Answer({ result }: { result: InvestigationResult }) {
           </ul>
         </Section>
       ) : null}
+    </Window>
+  );
+}
 
+/** Kept below the decision, so a long list never buries the buttons. */
+function Evidence({ result }: { result: InvestigationResult }) {
+  const hidden = result.evidence.slice(VISIBLE_EVIDENCE);
+
+  return (
+    <Window title="How it knows">
       {result.evidence.length > 0 ? (
-        <Section title="How it knows">
+        <>
           <EvidenceList items={result.evidence.slice(0, VISIBLE_EVIDENCE)} />
           {hidden.length > 0 ? (
             <Details summary={`Show ${String(hidden.length)} more`}>
               <EvidenceList items={hidden} />
             </Details>
           ) : null}
-        </Section>
+        </>
       ) : null}
 
       {result.recommended_actions.length > 0 ? (
@@ -429,16 +489,18 @@ function Decision({
   waiting,
   canDecide,
   pending,
+  onAskAgain,
   onDecide,
 }: {
   proposal: Proposal;
   waiting: boolean;
   canDecide: boolean;
   pending: boolean;
+  onAskAgain: (() => void) | null;
   onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
 }) {
   const action = ACTION_LABELS[proposal.actionType];
-  const expired = proposal.status === 'PROPOSED' && !waiting;
+  const expired = proposal.status === 'EXPIRED' || (proposal.status === 'PROPOSED' && !waiting);
   const note = proposal.executionResult?.note;
   const args = Object.entries(proposal.arguments);
 
@@ -482,11 +544,21 @@ function Decision({
       ) : (
         <p className="animate-rise mt-3 border-l-2 border-ink pl-3 text-sm">
           {expired
-            ? 'This suggestion expired after an hour because the system may have changed. Investigate again for a fresh one.'
+            ? 'This suggestion expired after an hour because the system may have changed, so it can no longer be approved or rejected.'
             : (PROPOSAL_STATUS_LABELS[proposal.status] ?? proposal.status)}
           {typeof note === 'string' ? <span className="block text-ink-muted">{note}</span> : null}
         </p>
       )}
+
+      {expired && onAskAgain ? (
+        <button
+          type="button"
+          onClick={onAskAgain}
+          className="mt-4 border border-ink bg-ink px-5 py-2.5 text-paper transition-colors hover:bg-paper hover:text-ink"
+        >
+          Get a fresh suggestion
+        </button>
+      ) : null}
 
       {args.length > 0 ? (
         <Details summary="Technical details">

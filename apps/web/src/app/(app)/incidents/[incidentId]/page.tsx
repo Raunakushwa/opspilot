@@ -42,6 +42,17 @@ export default function IncidentPage() {
   }
 
   const data = incident.data;
+  const over = data.status === 'RESOLVED' || data.status === 'CLOSED';
+  const updateError = update.isError
+    ? update.error instanceof ApiError && update.error.problem.status === 412
+      ? 'Someone else changed this incident. Reload and try again.'
+      : 'The status could not be saved. Try again.'
+    : null;
+  // The version goes with the write: a stale edit is rejected rather than
+  // silently overwriting a colleague.
+  const setStatus = (status: Status) => {
+    update.mutate({ version: data.version, changes: { status } });
+  };
 
   return (
     <div className="grid gap-8">
@@ -69,6 +80,12 @@ export default function IncidentPage() {
           incidentId={incidentId}
           canInvestigate={canWrite}
           canApproveOperational={canApproveOperational}
+          over={over}
+          resolving={update.isPending}
+          resolveError={updateError}
+          onResolve={() => {
+            setStatus('RESOLVED');
+          }}
           now={now}
         />
 
@@ -80,12 +97,7 @@ export default function IncidentPage() {
                 value={data.status}
                 disabled={update.isPending}
                 onChange={(event) => {
-                  // The version goes with the write: a stale edit is rejected
-                  // rather than silently overwriting a colleague.
-                  update.mutate({
-                    version: data.version,
-                    changes: { status: event.target.value },
-                  });
+                  setStatus(event.target.value as Status);
                 }}
                 className="w-full border border-ink bg-paper p-2 disabled:opacity-40"
               >
@@ -99,11 +111,21 @@ export default function IncidentPage() {
               <p>{STATUS_LABELS[data.status]}</p>
             )}
             <p className="mt-2 text-sm text-ink-muted">{STATUS_MEANINGS[data.status]}</p>
-            {update.isError ? (
+            {canWrite && !over ? (
+              <button
+                type="button"
+                disabled={update.isPending}
+                onClick={() => {
+                  setStatus('RESOLVED');
+                }}
+                className="mt-4 w-full border border-ink px-5 py-2.5 transition-colors hover:bg-ink hover:text-paper disabled:opacity-40"
+              >
+                Mark as resolved
+              </button>
+            ) : null}
+            {updateError ? (
               <p role="alert" className="mt-2 text-sm text-sev1">
-                {update.error instanceof ApiError && update.error.problem.status === 412
-                  ? 'Someone else changed this incident. Reload and try again.'
-                  : 'The status could not be saved. Try again.'}
+                {updateError}
               </p>
             ) : null}
           </Window>
