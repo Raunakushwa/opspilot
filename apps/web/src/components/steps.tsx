@@ -4,10 +4,10 @@ export interface Step {
   state: 'done' | 'current' | 'waiting';
 }
 
-/** Where this incident is, from problem to decision. */
+/** Where this incident is, from problem to resolved. */
 export function Steps({ steps }: { steps: Step[] }) {
   return (
-    <ol className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4">
+    <ol className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-5">
       {steps.map((step, index) => (
         <li key={step.label} aria-current={step.state === 'current' ? 'step' : undefined}>
           <span aria-hidden className="block h-1 bg-panel">
